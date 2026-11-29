@@ -55,6 +55,14 @@ El código está en `apps-script/fotos-compartidas.gs`, con la carpeta de destin
 
 Ojo: cualquiera que tenga esa URL puede subir archivos a esa carpeta (solo a esa).
 
+## Por empresa
+
+Sin nada en la dirección la cámara trabaja para DUO DICO, igual que siempre. Sistema RED la abre con `?empresa=<slug>` (minúsculas, números y `_`, hasta 60) cuando es otra empresa; queda guardada en el dispositivo y se usa al abrir sin parámetro (para volver: `?empresa=duodico`). Para otra empresa:
+
+- Arriba se muestra su nombre y logo (ficha pública `empresas/<slug>/config_empresa/actual` de Firestore, proyecto `duodico-red`).
+- Tiene su propia bandeja, sus propios ajustes y su propia carpeta elegida.
+- Lo que sube el Apps Script va al mismo árbol pero bajo `Mi unidad/SISTEMA NUEVO/SISTEMAREDV2/EMPRESAS/<slug>/`: `FOTOS` (fotos compartidas), `FACTURAS_PROVEEDORES/POR_CARGAR` (facturas y aduana) y `CAJA_CUENTAS/FOTOS_PAGOS/POR_VINCULAR` (pagos). Requiere el Apps Script actualizado (`empresas: true`); con uno viejo no sube nada de otra empresa, para no mezclarlo con DUO DICO.
+
 ## 2. (Opcional, avanzado) Google Drive directo por API
 
 No hace falta para usar la app. Solo sirve si querés subir directo a Drive desde el iPhone sin pasar por «Guardar en Archivos». En modo prueba, Google solo deja usarlo a las cuentas agregadas como «usuarios de prueba».

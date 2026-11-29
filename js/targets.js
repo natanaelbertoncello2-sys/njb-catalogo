@@ -7,8 +7,11 @@
 import { kv } from './db.js';
 import { drive, AuthError, uniqueName } from './drive.js';
 import { uploadShared } from './shared.js';
+import { porEmpresa } from './empresa.js';
 
 export class NeedsGesture extends Error {}
+
+const DIR_KEY = porEmpresa('dirHandle'); // cada empresa elige su propia carpeta
 
 const IMG = /\.(jpe?g|png|webp|heic|heif)$/i;
 export const folderSupported = typeof window.showDirectoryPicker === 'function';
@@ -23,7 +26,7 @@ export const folderTarget = {
 
   async load() {
     if (!folderSupported) return null;
-    try { this.root = (await kv.get('dirHandle')) || null; } catch { this.root = null; }
+    try { this.root = (await kv.get(DIR_KEY)) || null; } catch { this.root = null; }
     return this.root;
   },
 
@@ -33,11 +36,11 @@ export const folderTarget = {
   async pick() {
     const h = await window.showDirectoryPicker({ id: 'njb-catalogo', mode: 'readwrite', startIn: 'pictures' });
     this.root = h;
-    await kv.set('dirHandle', h);
+    await kv.set(DIR_KEY, h);
     return h;
   },
 
-  async forget() { this.root = null; await kv.delete('dirHandle'); },
+  async forget() { this.root = null; await kv.delete(DIR_KEY); },
 
   // Chrome pide confirmar el permiso en cada sesión; requestPermission necesita un toque del usuario.
   async hasPermission() {

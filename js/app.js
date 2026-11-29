@@ -9,6 +9,7 @@ import { folderTarget, folderSupported, makeDriveTarget, sharedTarget, NeedsGest
 import { uploadShared, sharedSupportsInvoices, sharedSupports } from './shared.js';
 import { stitchPanorama, warmPanorama } from './pano.js';
 import { openMeasure, warmMeasure, MEASURE_REFS } from './measure.js';
+import { EMPRESA, EMPRESA_BASE, esEmpresaBase, fichaGuardada, cargarFicha } from './empresa.js';
 
 /* ================================================================== */
 /* Estado                                                              */
@@ -66,6 +67,7 @@ const camera = new Camera($('#video'));
 
 async function init() {
   $('#appVersion').textContent = 'Versión ' + APP_VERSION;
+  showEmpresa();
   try {
     if (drive.handleRedirect()) toast('Google Drive conectado', { type: 'ok' });
   } catch (err) { toast(err.message, { type: 'error', ms: 5000 }); }
@@ -102,6 +104,18 @@ async function init() {
 
   if (photos.some((p) => p.status === 'queued')) processQueue();
   loadNameSuggestions();
+}
+
+// Cuando la cámara trabaja para otra empresa se muestra su nombre (y logo) arriba, en lugar de «NJB».
+function showEmpresa() {
+  if (esEmpresaBase) return;
+  const pintar = (f) => {
+    $('#btnSettings span').textContent = f?.nombre || EMPRESA.replace(/_/g, ' ').toUpperCase();
+    if (f?.logo) $('#btnSettings img').src = f.logo.startsWith('data:') ? f.logo : 'data:image/png;base64,' + f.logo;
+  };
+  $('#btnSettings').classList.add('empresa');
+  pintar(fichaGuardada());
+  cargarFicha().then(pintar).catch(() => {}); // sin conexión queda la guardada (o el identificador)
 }
 
 /* ================================================================== */
@@ -1368,9 +1382,10 @@ async function loadOutbox() {
 }
 
 function mirrorShared(blob, name, destino) {
-  const it = { id: uid(), blob, name, destino, tries: 0, next: 0 };
+  // La empresa viaja con cada copia: si después se abre la cámara para otra, igual va a la suya.
+  const it = { id: uid(), blob, name, destino, empresa: EMPRESA, tries: 0, next: 0 };
   ob.items.push(it);
-  outbox.put({ id: it.id, blob, name, destino }).catch(() => {});
+  outbox.put({ id: it.id, blob, name, destino, empresa: EMPRESA }).catch(() => {});
   pumpOutbox();
 }
 
@@ -1382,7 +1397,7 @@ function pumpOutbox() {
     if (!it) break;
     it.busy = true;
     ob.active++;
-    uploadShared(it.blob, it.name, it.destino)
+    uploadShared(it.blob, it.name, it.destino, { empresa: it.empresa || EMPRESA_BASE, uploadId: it.id })
       .then(() => {
         ob.items = ob.items.filter((x) => x !== it);
         outbox.delete(it.id).catch(() => {});

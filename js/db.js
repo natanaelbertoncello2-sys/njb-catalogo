@@ -1,4 +1,6 @@
 // IndexedDB: las fotos de la sesión sobreviven a recargas y cierres de Safari.
+import { EMPRESA, EMPRESA_BASE, porEmpresa } from './empresa.js';
+
 const DB_NAME = 'njb-catalogo';
 const STORE = 'photos';
 const KV = 'kv';
@@ -35,10 +37,11 @@ async function tx(mode, fn, storeName = STORE) {
 
 export const db = {
   all: async () => {
-    const rows = await tx('readonly', (s) => s.getAll());
+    // Cada empresa ve solo su bandeja (las fotos de antes no tienen marca: son de DUO DICO).
+    const rows = (await tx('readonly', (s) => s.getAll())).filter((p) => (p.empresa || EMPRESA_BASE) === EMPRESA);
     return rows.sort((a, b) => a.createdAt - b.createdAt);
   },
-  put: (photo) => tx('readwrite', (s) => s.put(photo)),
+  put: (photo) => { photo.empresa ??= EMPRESA; return tx('readwrite', (s) => s.put(photo)); },
   delete: (id) => tx('readwrite', (s) => s.delete(id)),
 };
 
@@ -57,7 +60,7 @@ export const outbox = {
 };
 
 // Ajustes simples en localStorage.
-const SETTINGS_KEY = 'njb-settings';
+const SETTINGS_KEY = porEmpresa('njb-settings');
 export function loadSettings(defaults) {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }
   catch { return { ...defaults }; }
