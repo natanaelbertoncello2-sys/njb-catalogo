@@ -111,7 +111,8 @@ function showEmpresa() {
   if (esEmpresaBase) return;
   const pintar = (f) => {
     $('#btnSettings span').textContent = f?.nombre || EMPRESA.replace(/_/g, ' ').toUpperCase();
-    if (f?.logo) $('#btnSettings img').src = f.logo.startsWith('data:') ? f.logo : 'data:image/png;base64,' + f.logo;
+    if (f?.logo) $('#btnSettings img').src = f.logo.startsWith('data:') ? f.logo
+      : `data:image/${f.logo.startsWith('/9j/') ? 'jpeg' : 'png'};base64,${f.logo}`; // JPG (FF D8) o PNG
   };
   $('#btnSettings').classList.add('empresa');
   pintar(fichaGuardada());

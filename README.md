@@ -63,6 +63,8 @@ Sin nada en la dirección la cámara trabaja para DUO DICO, igual que siempre. S
 - Tiene su propia bandeja, sus propios ajustes y su propia carpeta elegida.
 - Lo que sube el Apps Script va al mismo árbol pero bajo `Mi unidad/SISTEMA NUEVO/SISTEMAREDV2/EMPRESAS/<slug>/`: `FOTOS` (fotos compartidas), `FACTURAS_PROVEEDORES/POR_CARGAR` (facturas y aduana) y `CAJA_CUENTAS/FOTOS_PAGOS/POR_VINCULAR` (pagos). Requiere el Apps Script actualizado (`empresas: true`); con uno viejo no sube nada de otra empresa, para no mezclarlo con DUO DICO.
 
+Pendiente (acordado con Sistema RED el 2026-11-29, para cuando exista el asistente CREAR EMPRESA): que la raíz de otra empresa sea su propia carpeta de Drive (`drive_root_id` de la ficha) con la misma estructura que DUO DICO adentro, en lugar de `SISTEMAREDV2/EMPRESAS/<slug>/`. Conviene que el Apps Script lea ese id de la ficha por el slug y no lo reciba de la cámara: así nadie con la URL puede hacerlo escribir en otra carpeta. La cuenta dueña del script tiene que poder escribir en esa carpeta.
+
 ## 2. (Opcional, avanzado) Google Drive directo por API
 
 No hace falta para usar la app. Solo sirve si querés subir directo a Drive desde el iPhone sin pasar por «Guardar en Archivos». En modo prueba, Google solo deja usarlo a las cuentas agregadas como «usuarios de prueba».
