@@ -76,6 +76,8 @@ function quadOk(q) {
 const live = {
   on: false, busy: false, timer: 0, video: null, svg: null, onUpdate: null, canvas: null,
   quad: null, last: null, misses: 0, stableSince: 0, holdUntil: 0,
+  // paused(): true mientras no hay que buscar hojas (escribiendo, con un menú abierto...).
+  paused: null, wasPaused: false,
   // Después de sacar una hoja la captura automática se «desarma» hasta que la hoja cambie
   // (se saca, se mueve o se pone otra): así no se repite la misma página.
   armed: true, captured: null,
@@ -83,9 +85,10 @@ const live = {
 
 // overlay: el contenedor que coincide exactamente con el video en pantalla.
 // onUpdate({ quad, progress }): quad normalizado 0..1 (o null); progress 0..1 = cuánto lleva quieta.
-export function startLiveScan(video, overlay, onUpdate) {
+export function startLiveScan(video, overlay, onUpdate, { paused } = {}) {
   live.video = video;
   live.onUpdate = onUpdate;
+  live.paused = paused || null;
   if (!live.svg) {
     live.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     live.svg.classList.add('scan-live');
@@ -103,6 +106,7 @@ export function startLiveScan(video, overlay, onUpdate) {
 
 export function stopLiveScan() {
   live.on = false;
+  live.wasPaused = false;
   clearTimeout(live.timer);
   live.quad = live.last = null;
   live.svg?.remove();
@@ -133,7 +137,22 @@ function tick() {
   if (!live.on) return;
   live.timer = setTimeout(tick, 90);
   const v = live.video;
-  if (live.busy || document.hidden || !v.videoWidth || v.readyState < 2 || !live.svg.isConnected || !live.svg.parentElement.offsetWidth) return;
+  if (document.hidden || live.paused?.()) {
+    // En pausa: nada de contorno ni de captura automática.
+    if (!live.wasPaused) {
+      live.wasPaused = true;
+      resetLiveScan(0);
+      live.onUpdate?.({ quad: null, progress: 0, armed: live.armed, paused: true });
+    }
+    return;
+  }
+  if (live.wasPaused) {
+    // Al volver (se cerró el teclado o el menú) espera un poco antes de poder disparar sola.
+    live.wasPaused = false;
+    resetLiveScan(1500);
+    live.onUpdate?.({ quad: null, progress: 0, armed: live.armed, paused: false });
+  }
+  if (live.busy || !v.videoWidth || v.readyState < 2 || !live.svg.isConnected || !live.svg.parentElement.offsetWidth) return;
   const k = LIVE_SIDE / Math.max(v.videoWidth, v.videoHeight);
   const w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k);
   const c = live.canvas;
@@ -143,7 +162,7 @@ function tick() {
   const image = ctx.getImageData(0, 0, w, h);
   live.busy = true;
   job({ op: 'detect', image }, [image.data.buffer])
-    .then((r) => onLive(r?.quad ? r.quad.map(([x, y]) => [x / w, y / h]) : null))
+    .then((r) => { if (!live.wasPaused) onLive(r?.quad ? r.quad.map(([x, y]) => [x / w, y / h]) : null); })
     .catch(() => {})
     .finally(() => { live.busy = false; });
 }

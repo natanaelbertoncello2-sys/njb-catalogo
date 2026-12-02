@@ -528,7 +528,7 @@ function setScanMode(on) {
   if (on) {
     if (measureMode) { measureMode = false; updateMeasureBar(); }
     if (settings.tools.pano) { settings.tools.pano = false; persistSettings(); applyToolState(); }
-    startLiveScan($('#video'), $('#overlay'), onLiveScan);
+    startLiveScan($('#video'), $('#overlay'), onLiveScan, { paused: scanPaused });
     toast(settings.scanAuto
       ? 'Escáner: apuntá a la hoja. Cuando queda quieta, la foto se saca sola'
       : 'Escáner: apuntá a la hoja y tocá el disparador', { type: 'ok', ms: 4000 });
@@ -539,11 +539,22 @@ function setScanMode(on) {
   updateScanBar();
 }
 
+// El escáner no busca hojas (ni dispara solo) mientras se escribe el nombre, hay un menú o un cartel
+// abierto, o no se está en la cámara.
+function scanPaused() {
+  const a = document.activeElement;
+  const typing = !!a && (a.isContentEditable
+    || a.matches('textarea, select, input:not([type=file]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit])'));
+  return typing
+    || !$('#view-camera').classList.contains('active')
+    || !$('#dialog').classList.contains('hidden')
+    || !$('#sheetBackdrop').classList.contains('hidden');
+}
+
 function onLiveScan(s) {
   scanState = s;
   updateScanBar();
-  if (s.quad && s.armed && s.progress >= 1 && settings.scanAuto && !shooting && $('#view-camera').classList.contains('active')
-    && $('#dialog').classList.contains('hidden')) shoot();
+  if (s.quad && s.armed && s.progress >= 1 && settings.scanAuto && !shooting && !scanPaused()) shoot();
 }
 
 function updateScanBar() {
@@ -551,10 +562,12 @@ function updateScanBar() {
   bar.classList.toggle('hidden', !scanMode);
   $('#toolScan').classList.toggle('on', scanMode);
   if (!scanMode) return;
-  const { quad, progress, armed } = scanState;
+  const { quad, progress, armed, paused } = scanState;
   bar.style.setProperty('--p', settings.scanAuto && quad ? progress.toFixed(2) : 0);
   bar.classList.toggle('ok', !!quad);
-  $('#scanText').textContent = !quad
+  $('#scanText').textContent = paused
+    ? 'Escáner en pausa'
+    : !quad
     ? 'Apuntá a la hoja: que entre entera, sobre un fondo que contraste'
     : !settings.scanAuto
       ? 'Hoja detectada · tocá el disparador'
