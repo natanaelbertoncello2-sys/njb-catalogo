@@ -6,6 +6,7 @@ const SHELL = [
   'js/app.js', 'js/ui.js', 'js/db.js', 'js/drive.js', 'js/camera.js', 'js/render.js', 'js/process.js', 'js/config.js', 'js/targets.js',
   'js/shared.js', 'js/empresa.js', 'js/pano.js', 'js/pano-worker.js', 'js/pano-core.js',
   'js/measure.js', 'js/measure-worker.js', 'js/measure-core.js',
+  'js/scan.js', 'js/scan-worker.js', 'js/scan-core.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 

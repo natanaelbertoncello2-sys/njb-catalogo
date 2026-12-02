@@ -58,6 +58,7 @@
       <button class="tool" data-toggle="pano">Panorámica</button>
       <button class="tool" data-toggle="plain" title="La foto sale tal cual se sacó: sin fondo liso, sin recorte ni retoques (facturas, o el producto como está)">Tal cual</button>
       <button class="tool measure-tool" id="toolMeasure">📏 Medidas reales</button>
+      <button class="tool scan-tool" id="toolScan" title="Detecta la hoja, la recorta y la endereza como un escáner (facturas, tickets, cheques)">📄 Escanear</button>
       <div class="zoom" id="zoomBox" hidden></div>
     </div>
 
@@ -71,6 +72,11 @@
         <span id="measureText"></span>
         <button class="measure-ref" id="measureRefBtn"></button>
         <button class="pano-x" id="measureOff" aria-label="Salir de medidas reales">✕</button>
+      </div>
+      <div class="scan-bar hidden" id="scanBar">
+        <span id="scanText">Apuntá a la hoja</span>
+        <button class="scan-auto" id="scanAutoBtn" title="Sacar la foto sola cuando la hoja está quieta">Auto</button>
+        <button class="pano-x" id="scanOff" aria-label="Salir del escáner">✕</button>
       </div>
       <div class="tray" id="tray"></div>
       <div class="name-row">
@@ -107,6 +113,7 @@
       <button class="icon-btn" id="edClose" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
       <div class="ed-title"><span id="edIndex"></span><input id="edName" type="text" placeholder="Nombre" autocapitalize="characters"></div>
       <div class="top-actions">
+        <button class="icon-btn" id="edScan" aria-label="Escanear (recortar y enderezar la hoja)"><svg viewBox="0 0 24 24"><path d="M3 3h6v2H5v4H3zm12 0h6v6h-2V5h-4zM3 15h2v4h4v2H3zm16 0h2v6h-6v-2h4zM7 11h10v2H7z"/></svg></button>
         <button class="icon-btn" id="edMeasure" aria-label="Medidas reales"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 8h20v8H2zm2 2v4h16v-4h-1.2v2h-1.3v-2h-1.2v3H15v-3h-1.2v2h-1.3v-2h-1.2v3H10v-3H8.8v2H7.5v-2H6.3v3H5v-3z"/></svg></button>
         <button class="icon-btn" id="edCompare" aria-label="Ver original (mantener)"><svg viewBox="0 0 24 24"><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5v2h2V1h-2v2zm0 15H5l5-6v6zm9-15h-5v2h5v13l-5-6v9h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></svg></button>
         <button class="icon-btn danger" id="edDelete" aria-label="Eliminar"><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>
@@ -238,6 +245,46 @@
       <div class="ms-manual hidden" id="msManual">
         <button class="btn ghost-btn" id="msManualCancel">Cancelar</button>
         <button class="btn primary" id="msManualGo">Medir con estas esquinas</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ ESCÁNER DE DOCUMENTOS ============ -->
+  <section id="view-scan" class="view">
+    <header class="topbar solid">
+      <button class="icon-btn" id="scBack" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></button>
+      <div class="ed-title"><b id="scTitle">Ajustá la hoja</b></div>
+      <div class="top-actions">
+        <button class="sc-pill" id="scAuto" title="Volver a los bordes que encontró el escáner"><svg viewBox="0 0 24 24"><path d="M7.5 5.6 10 7 8.6 4.5 10 2 7.5 3.4 5 2l1.4 2.5L5 7zm12 9.8L17 14l1.4 2.5L17 19l2.5-1.4L22 19l-1.4-2.5L22 14zM22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5zm-7.6 5.3a1 1 0 0 0-1.4 0L1.3 18.9a1 1 0 0 0 0 1.4l2.4 2.4a1 1 0 0 0 1.4 0L16.7 11a1 1 0 0 0 0-1.4zm-1.1 5.5-2.1-2.1 2.4-2.4 2.1 2.1z"/></svg>Auto</button>
+        <button class="sc-pill" id="scFull" title="Usar la foto entera"><svg viewBox="0 0 24 24"><path d="M3 3h7v2H5v5H3zm11 0h7v7h-2V5h-5zM3 14h2v5h5v2H3zm16 0h2v7h-7v-2h5z"/></svg>Toda</button>
+      </div>
+    </header>
+    <div class="ms-stage sc-stage">
+      <canvas id="scCanvas"></canvas>
+      <canvas id="scLoupe" class="ms-loupe hidden" width="240" height="240"></canvas>
+      <button class="ms-zoom hidden" id="scZoom"></button>
+      <div class="ed-busy hidden" id="scBusy"><div class="spinner"></div><span id="scBusyText">Buscando la hoja…</span></div>
+    </div>
+    <div class="ms-panel">
+      <p class="ms-status" id="scStatus"></p>
+      <div class="sc-row" id="scCropRow">
+        <button class="btn ghost-btn sc-retake">Repetir</button>
+        <button class="btn primary" id="scNext">Recortar y enderezar<svg viewBox="0 0 24 24"><path d="M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z"/></svg></button>
+      </div>
+      <div class="sc-filters hidden" id="scFilters">
+        <button data-f="color"><span class="sc-thumb"></span><b>Mejorado</b></button>
+        <button data-f="original"><span class="sc-thumb"></span><b>Original</b></button>
+        <button data-f="gray"><span class="sc-thumb"></span><b>Gris</b></button>
+        <button data-f="bw"><span class="sc-thumb"></span><b>B y N</b></button>
+      </div>
+      <div class="ms-actions hidden" id="scTools">
+        <button data-a="rotL"><svg viewBox="0 0 24 24"><path d="M7.1 8.5 5.7 7.1A8 8 0 0 0 4.1 11h2a6 6 0 0 1 1-2.5zM6.1 13h-2a8 8 0 0 0 1.6 3.9l1.4-1.4A6 6 0 0 1 6.1 13zm1 5.3A8 8 0 0 0 11 20v-2a6 6 0 0 1-2.5-1zM13 4.1V1L8.5 5.5 13 10V6.1a6 6 0 0 1 0 11.8v2a8 8 0 0 0 0-15.8z"/></svg><span>Girar izq.</span></button>
+        <button data-a="rotR"><svg viewBox="0 0 24 24"><path d="M15.6 5.5 11 1v3.1a8 8 0 0 0 0 15.8v-2a6 6 0 0 1 0-11.8V10zm4.3 5.5a8 8 0 0 0-1.6-3.9l-1.4 1.4a6 6 0 0 1 1 2.5zM13 17.9v2a8 8 0 0 0 3.9-1.6l-1.4-1.4a6 6 0 0 1-2.5 1zm3.9-2.4 1.4 1.4a8 8 0 0 0 1.6-3.9h-2a6 6 0 0 1-1 2.5z"/></svg><span>Girar der.</span></button>
+        <button data-a="crop"><svg viewBox="0 0 24 24"><path d="M17 15h2V7a2 2 0 0 0-2-2H9v2h8zM7 17V1H5v4H1v2h4v10a2 2 0 0 0 2 2h10v4h2v-4h4v-2z"/></svg><span>Esquinas</span></button>
+      </div>
+      <div class="ms-save hidden" id="scDoneRow">
+        <button class="btn ghost-btn sc-retake" id="scRetake">Repetir</button>
+        <button class="btn primary" id="scDone">Agregar a la bandeja</button>
       </div>
     </div>
   </section>

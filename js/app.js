@@ -1,4 +1,4 @@
-import { $, $$, toast, dialog, showSheet, closeSheet, showView, actionSheet, debounce, uid } from './ui.js';
+import { $, $$, toast, hideToast, dialog, showSheet, closeSheet, showView, actionSheet, debounce, uid } from './ui.js';
 import { db, outbox, loadSettings, saveSettings } from './db.js';
 import { drive, AuthError, uniqueName, cleanName } from './drive.js';
 import { Camera } from './camera.js';
@@ -9,6 +9,7 @@ import { folderTarget, folderSupported, makeDriveTarget, sharedTarget, NeedsGest
 import { uploadShared, sharedSupportsInvoices, sharedSupports } from './shared.js';
 import { stitchPanorama, warmPanorama } from './pano.js';
 import { openMeasure, warmMeasure, MEASURE_REFS } from './measure.js';
+import { openScan, startLiveScan, stopLiveScan, resetLiveScan, liveQuad, markLiveCaptured, armLiveScan } from './scan.js';
 import { EMPRESA, EMPRESA_BASE, esEmpresaBase, fichaGuardada, cargarFicha } from './empresa.js';
 
 /* ================================================================== */
@@ -29,10 +30,14 @@ const settings = loadSettings({
   defaultEdits: { ...BASE_EDITS, bg: 'auto', aspect: '1', autoCenter: true, margin: 8 },
   tools: { grid: false, square: false, ghost: false, timer: false, burst: false, pano: false, plain: false },
   measureRef: 'A4',        // referencia para «Medidas reales»
+  scanAuto: true,          // escáner: sacar la foto sola cuando la hoja queda quieta
+  scanFilter: 'color',     // escáner: acabado elegido la última vez
 });
 settings.tools.pano ??= false;
 settings.tools.plain ??= false;
 settings.measureRef ??= 'A4';
+settings.scanAuto ??= true;
+settings.scanFilter ??= 'color';
 if (!settings.clientId && GOOGLE_CLIENT_ID) settings.clientId = GOOGLE_CLIENT_ID;
 if (settings.dest === 'folder' && !folderSupported) settings.dest = 'share';
 const persistSettings = () => saveSettings(settings);
@@ -51,6 +56,8 @@ let panoFrames = [];          // fotos de la panorámica en curso (solo en memor
 let panoBusy = false;
 let panoStep = '';
 let measureMode = false;      // la próxima foto se mide en vez de ir a la bandeja
+let scanMode = false;         // las fotos pasan por el escáner de documentos
+let scanQueue = [];           // fotos importadas que esperan su turno en el escáner
 let tilt = null;              // inclinación respecto de la mesa (°), para el modo medida
 
 const renderer = new Renderer({
@@ -89,6 +96,7 @@ async function init() {
   bindCatalog();
   bindPano();
   bindMeasure();
+  bindScan();
   applyToolState();
   renderTray();
   updateFolderChip();
@@ -238,6 +246,8 @@ async function startCamera() {
     $('#btnTorch').hidden = !camera.hasTorch;
     buildZoom();
     layoutOverlay();
+    // Al volver a la cámara no se dispara enseguida sobre la misma hoja.
+    if (scanMode) resetLiveScan(1500);
   } catch (err) {
     $('#camMsg').classList.remove('hidden');
     $('#camMsg p').textContent = err.name === 'NotAllowedError'
@@ -360,6 +370,18 @@ async function shoot() {
       for (let i = 3; i > 0; i--) { cd.textContent = i; await new Promise((r) => setTimeout(r, 1000)); }
       cd.classList.add('hidden');
     }
+    if (scanMode) {
+      const fx = $('#flashFx');
+      fx.classList.remove('go'); void fx.offsetWidth; fx.classList.add('go');
+      if (settings.haptics) navigator.vibrate?.(20);
+      const hint = liveQuad();
+      markLiveCaptured();
+      const frame = await camera.grab();
+      const { blob } = await camera.encode(frame);
+      frame.close?.();
+      goScan(blob, 'camera', { hint });
+      return;
+    }
     if (measureMode) {
       const fx = $('#flashFx');
       fx.classList.remove('go'); void fx.offsetWidth; fx.classList.add('go');
@@ -388,6 +410,15 @@ async function shoot() {
 }
 
 async function importFiles(files) {
+  if (scanMode) {
+    // Con el escáner, cada foto importada pasa por él (una detrás de otra).
+    for (const f of files) {
+      try { scanQueue.push((await normalizeImport(f)).blob); }
+      catch (err) { toast(`No se pudo abrir ${f.name}: ${err.message}`, { type: 'error' }); }
+    }
+    if (!$('#view-scan').classList.contains('active')) nextScan();
+    return;
+  }
   let n = 0;
   for (const f of files) {
     try {
@@ -481,6 +512,125 @@ function bindPano() {
   });
 }
 
+/* ---------- escáner de documentos ---------- */
+// Pedido del dueño (2026-12-02): "que la cámara me detecte la hoja y me tome solo eso, y yo pueda
+// editar los rincones, agrandar, etc., para que quede como un escaneo real".
+// Con 📄 Escanear la cámara marca la hoja en vivo (y la saca sola si queda quieta, «Auto»). Cada foto
+// pasa por la pantalla del escáner: esquinas y bordes arrastrables con lupa, acabado (mejorado,
+// original, gris, B y N) y giro. A la bandeja va la hoja enderezada, a resolución completa y sin estilo
+// (ni fondo liso ni recorte), lista para mandar como factura, pago o lo que sea. La foto original
+// queda guardada con la hoja, así se puede volver a ajustar desde el editor.
+
+let scanState = { quad: null, progress: 0, armed: true };
+
+function setScanMode(on) {
+  scanMode = on;
+  if (on) {
+    if (measureMode) { measureMode = false; updateMeasureBar(); }
+    if (settings.tools.pano) { settings.tools.pano = false; persistSettings(); applyToolState(); }
+    startLiveScan($('#video'), $('#overlay'), onLiveScan);
+    toast(settings.scanAuto
+      ? 'Escáner: apuntá a la hoja. Cuando queda quieta, la foto se saca sola'
+      : 'Escáner: apuntá a la hoja y tocá el disparador', { type: 'ok', ms: 4000 });
+  } else {
+    stopLiveScan();
+    scanState = { quad: null, progress: 0, armed: true };
+  }
+  updateScanBar();
+}
+
+function onLiveScan(s) {
+  scanState = s;
+  updateScanBar();
+  if (s.quad && s.armed && s.progress >= 1 && settings.scanAuto && !shooting && $('#view-camera').classList.contains('active')
+    && $('#dialog').classList.contains('hidden')) shoot();
+}
+
+function updateScanBar() {
+  const bar = $('#scanBar');
+  bar.classList.toggle('hidden', !scanMode);
+  $('#toolScan').classList.toggle('on', scanMode);
+  if (!scanMode) return;
+  const { quad, progress, armed } = scanState;
+  bar.style.setProperty('--p', settings.scanAuto && quad ? progress.toFixed(2) : 0);
+  bar.classList.toggle('ok', !!quad);
+  $('#scanText').textContent = !quad
+    ? 'Apuntá a la hoja: que entre entera, sobre un fondo que contraste'
+    : !settings.scanAuto
+      ? 'Hoja detectada · tocá el disparador'
+      : !armed
+        ? 'Lista. Poné la hoja siguiente (o tocá el disparador)'
+        : progress >= 1 ? 'Sacando…' : 'Hoja detectada · mantené quieto';
+  const ab = $('#scanAutoBtn');
+  ab.classList.toggle('on', settings.scanAuto);
+  ab.textContent = settings.scanAuto ? 'Auto ✓' : 'Auto';
+}
+
+// from: 'camera' (recién sacada), 'import' (de la galería), 'editor' (volver a ajustar una de la bandeja).
+function goScan(blob, from, { hint = null, photo = null } = {}) {
+  if (from === 'camera') stopCamera();
+  hideToast();
+  showView('view-scan');
+  const name = photo?.name || cleanName($('#productName').value);
+  let left = false;
+  const back = () => {
+    if (left) return;
+    left = true;
+    if (from === 'editor' && ed.photo) { showView('view-editor'); renderPreview(); return; }
+    if (scanQueue.length) { nextScan(); return; }
+    showView('view-camera');
+    renderTray();
+    startCamera();
+  };
+  const source = photo ? (photo.scanSrc || photo.blob) : blob;
+  openScan({
+    blob: source,
+    hint,
+    initial: photo?.scan || null,
+    filter: settings.scanFilter,
+    doneLabel: photo ? 'Aplicar' : 'Agregar a la bandeja',
+    retakeLabel: from === 'camera' ? 'Repetir' : from === 'import' ? 'Descartar' : 'Cancelar',
+    onFilter: (k) => { settings.scanFilter = k; persistSettings(); },
+    onDone: async ({ blob: out, w, h, scan }) => {
+      if (photo) {
+        // Se reemplaza la foto de la bandeja por la hoja; la original queda para volver a ajustarla.
+        photo.scanSrc ??= photo.blob;
+        Object.assign(photo, { blob: out, w, h, scan, scanned: true, edits: cloneEdits(), status: 'new', error: null });
+        forgetPhoto(photo);
+        if (photos.includes(photo)) { await db.put(photo).catch(() => {}); refreshThumb(photo); }
+        if (ed.photo === photo) syncEditorControls();
+        toast('Hoja escaneada', { type: 'ok' });
+      } else {
+        await addPhoto(out, w, h, { edits: cloneEdits(), name, scanned: true, scanSrc: source, scan });
+        const n = photos.filter((p) => p.scanned).length;
+        toast(`Hoja agregada a la bandeja${n > 1 ? ` (${n} hojas)` : ''}`, { type: 'ok' });
+      }
+      back();
+    },
+    // «Repetir» la misma hoja: la automática vuelve a estar lista para sacarla.
+    onRetake: () => { if (from === 'camera') armLiveScan(); back(); },
+    onClose: back,
+  }).catch((err) => { toast('No se pudo abrir la foto: ' + err.message, { type: 'error' }); back(); });
+}
+
+function nextScan() {
+  const blob = scanQueue.shift();
+  if (blob) goScan(blob, 'import');
+}
+
+function bindScan() {
+  $('#toolScan').addEventListener('click', () => setScanMode(!scanMode));
+  $('#scanOff').addEventListener('click', () => setScanMode(false));
+  $('#scanAutoBtn').addEventListener('click', () => {
+    settings.scanAuto = !settings.scanAuto;
+    persistSettings();
+    resetLiveScan(800);
+    updateScanBar();
+    toast(settings.scanAuto ? 'La foto se saca sola cuando la hoja queda quieta' : 'Captura automática apagada: tocá el disparador', { ms: 2500 });
+  });
+  $('#edScan').addEventListener('click', () => { if (ed.photo) goScan(null, 'editor', { photo: ed.photo }); });
+}
+
 /* ---------- medidas reales ---------- */
 
 function updateMeasureBar() {
@@ -569,6 +719,7 @@ function bindMeasure() {
   $('#toolMeasure').addEventListener('click', () => {
     measureMode = !measureMode;
     if (measureMode) {
+      if (scanMode) setScanMode(false);
       warmMeasure();
       toast(MEASURE_REFS[settings.measureRef].sheet
         ? 'Medidas reales: apoyá el producto sobre la hoja y sacá la foto desde arriba'
@@ -1371,7 +1522,8 @@ async function processQueue() {
 
 // Las panorámicas salen a resolución completa: para eso se sacaron. Las fotos con medidas
 // también (ya vienen a 3000 px como máximo y así los números se leen bien).
-const exportSize = (p) => (p.pano || p.measured ? 0 : settings.outSize);
+// Las hojas escaneadas tampoco se achican: ya salen a 300 ppp y la letra chica tiene que leerse.
+const exportSize = (p) => (p.pano || p.measured || p.scanned ? 0 : settings.outSize);
 
 /* ---------- copia a «Fotos compartidas» (en segundo plano, con reintentos) ---------- */
 
